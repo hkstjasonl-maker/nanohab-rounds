@@ -1,0 +1,41 @@
+# Local, credential-free stack: `docker compose up` -> Postgres (schema applied
+# + HK-D12-01 seeded, status=draft) + FastAPI serving the API and the SPA.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rounds
+      POSTGRES_PASSWORD: rounds
+      POSTGRES_DB: rounds
+    ports:
+      - "5432:5432"
+    # Migrations run alphabetically as the superuser on first boot:
+    #   000_roles -> 001_schema -> 002_seed
+    volumes:
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - rounds_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rounds -d rounds"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://rounds:rounds@db:5432/rounds
+      # Default to credential-free mocks. To use the real model, set:
+      #   LLM_PROVIDER=anthropic  ANTHROPIC_API_KEY=sk-...
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-mock}
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
+    ports:
+      - "8000:8000"
+
+volumes:
+  rounds_pgdata:
